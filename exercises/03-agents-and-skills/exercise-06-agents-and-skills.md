@@ -1,4 +1,4 @@
-# Exercise 06 — Custom Agents and Skills
+@# Exercise 06 — Custom Agents and Skills
 
 ## Learning Objectives
 - Understand the difference between Copilot Chat **agents** and **skills**

@@ -1,40 +1,43 @@
 ## GitHub Copilot Instructions — Airline Discount ML
 
-Purpose: Make AI agents productive quickly in this repo. Focus on the ML subproject in airline-discount-ml/.
+Purpose: Give AI agents the minimum context to work productively across the airline-discount-ml training project without guessing.
 
-Big Picture
-- Layers in airline-discount-ml/src/: data (SQLite), models (pure ML, no I/O), agents (business logic), training (scripts), mcp (custom tools), utils.
-- Data flow: src/data/database.py → pandas DataFrames → src/models → predictions joined back by preserved index.
+### Architecture Overview
+- Core layers (airline-discount-ml/src/): data (SQLite access), models (pure ML, no I/O), agents (business logic), training (scripts/CLIs), mcp (Model Context Protocol tools), utils (config helpers).
+- Data flow: [airline-discount-ml/src/data/database.py](airline-discount-ml/src/data/database.py) → pandas DataFrames → [airline-discount-ml/src/models/](airline-discount-ml/src/models/) → predictions joined back to inputs by index preservation.
 
-Architecture Essentials
-- Database (src/data/): SQLite at data/airline_discount.db; tables passengers, routes, discounts. Initialize via python -c "from src.data.database import init_database; init_database()". Use Database or get_connection(); no direct sqlite3 in other layers.
-- Models (src/models/): Never import src.data.database. Deterministic ML: set random.seed(42); np.random.seed(42); estimators use random_state=42.
-  - discount_predictor.py: sklearn Pipeline with ColumnTransformer → LinearRegression. API: fit(X,y), predict(X), save(path), load(path). Required columns: [distance_km, history_trips, avg_spend, route_id, origin, destination]. Numeric: SimpleImputer(median) → StandardScaler. Categorical: SimpleImputer(most_frequent) → OneHotEncoder. predict() returns Series preserving input index; raise RuntimeError if not fitted.
-  - passenger_profiler.py: build_features(df) → DataFrame. Convert miles→km (distance*1.60934), derive avg_spend if missing, return only required columns in order, exclude PII (no passenger_id).
-- Agents (src/agents/): Classes coordinate DB + models; kept simple for exercises.
+### Key Components & Responsibilities
+- Database: SQLite file at data/airline_discount.db; tables passengers, routes, discounts. Use Database.get_connection()/context managers, never raw sqlite3 outside the data layer. Initialize via `python -c "from src.data.database import init_database; init_database()"`.
+- Models: Deterministic sklearn pipelines (random.seed(42); np.random.seed(42); random_state=42). DiscountPredictor enforces required columns distance_km, history_trips, avg_spend, route_id, origin, destination with ColumnTransformer + LinearRegression. PassengerProfiler builds those features, converts miles→km, excludes PII.
+- Agents: Orchestrate database queries and models; keep business logic thin for training scenarios.
+- Training scripts: [airline-discount-ml/src/training/train.py](airline-discount-ml/src/training/train.py) and evaluate.py wrap end-to-end workflows using the same pipelines and persist models via joblib.
+- MCP servers: [airline-discount-ml/src/mcp/server.py](airline-discount-ml/src/mcp/server.py) exposes query_db, train_model, predict, evaluate so Copilot can drive workflows through MCP.
 
-Developer Workflows
-- From repo root: cd airline-discount-ml
-- Setup (macOS/Linux): ./setup.sh; Windows: setup.bat; Manual: pip install -e ".[dev]" then init DB as above.
-- Tests: pytest tests/ -v; coverage: make test-cov. Key suites: tests/models/test_discount_predictor.py, tests/models/test_passenger_profiler.py, tests/agents/test_discount_agent.py, tests/data/test_database.py.
-- Notebooks: jupyter lab or make run-notebook; kernel name: "Python (airline-discount-ml)". See notebooks/exploratory_analysis.ipynb for DB pattern.
-- Common commands: make format (black), make lint (flake8), make train/evaluate or python src/training/train.py|evaluate.py.
+### Developer Workflows
+- Setup: run `./setup.sh` (Mac/Linux) or `setup.bat` (Windows) from airline-discount-ml/; manual path is `pip install -e ".[dev]"` then init_database.
+- Tests: `pytest tests/ -v` for full suite, `make test-cov` for coverage. Critical files live under [airline-discount-ml/tests/models/](airline-discount-ml/tests/models/) and validate schema checks, fitted-state guards, save/load round-trips, index preservation.
+- Tooling: `make format` (black) and `make lint` (flake8); `make train`, `make evaluate`, and `make db-init` mirror the python entrypoints.
+- Notebooks: launch `jupyter lab` or `make run-notebook`; select kernel "Python (airline-discount-ml)" and prepend repo parent to sys.path as in [airline-discount-ml/notebooks/exploratory_analysis.ipynb](airline-discount-ml/notebooks/exploratory_analysis.ipynb).
 
-Conventions & Gotchas
-- Editable install required for imports (setup.py extras include dev tools).
-- Validation-first in models: clear ValueError for empty/missing columns; RuntimeError if predict before fit.
-- Strict feature schema and index preservation are test-enforced; don’t add PII.
-- Keep PR-sized changes: <2 files and <50 lines proceed; otherwise propose a brief plan first. Ask before changing public APIs.
+### Conventions & Guardrails
+- Keep layer boundaries strict: models never import database code; agents bridge layers; notebooks stay exploratory.
+- Input validation first: raise ValueError for empty or malformed DataFrames and RuntimeError if predict runs before fit. Preserve DataFrame indices when returning predictions.
+- Synthetic-only data: never introduce passenger_id or other PII into model features; rely on schema columns defined in data/schema.sql.
+- Determinism is required for repeatable training; do not change random_state defaults without approval.
 
-MCP Integration (src/mcp/)
-- Tools: query_db, train_model, predict, evaluate — used to interact with DB and models via MCP. Prefer these when integrating agents with external tooling.
+### Instruction Stack Awareness
+- Repo-wide guardrails live here; path-scoped rules under [.github/instructions/](.github/instructions/) apply automatically (models, data, agents, training, tests, notebooks). Respect those files before editing matching code.
+- Custom chat agents in [.github/prompts/](.github/prompts/) include `/custom-instructions` and `/update-instructions` for generating or refreshing scoped guidance; reload the VS Code window after changes.
 
-Troubleshooting
-- No module 'src' in notebooks: prepend sys.path with repo parent as shown in notebooks.
-- SQLite table missing: make db-init or call init_database().
-- Notebook imports failing: ensure kernel is "Python (airline-discount-ml)".
+### Troubleshooting & Support
+- Missing src imports: insert `sys.path.insert(0, str(Path().resolve().parent))` in notebooks, or confirm editable install.
+- Database errors: rerun `make db-init` or the init_database one-liner, and confirm data/airline_discount.db exists.
+- MCP failures: ensure synth-local server listens on 127.0.0.1:8010 and dependencies from setup scripts are installed.
 
-Reference Files
-- Data access: src/data/database.py; Models: src/models/discount_predictor.py, src/models/passenger_profiler.py; Agents: src/agents/; Training: src/training/; Tests: tests/.
+Goal: Deliver fast, minimal diffs that honor the established architecture. When inputs or required columns are unclear, ask for clarification rather than inventing data.
 
-Goal: Fast, reproducible iterations with clean boundaries: DB ↔ pure models ↔ agents. If required columns are unclear, pause and ask rather than guessing.
+
+### Additional notes
+- Always first outline the plan before writing code.
+- DO NOT make significant architectural changes without approval.
+- ALWYAYS make sure that the python environment has been set up correctly before running any scripts or notebooks.

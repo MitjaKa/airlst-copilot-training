@@ -408,6 +408,10 @@ async def mcp(request: Request):
         # Client requests server shutdown; acknowledge. We don't stop the process here.
         return mcp_ok(rpc_id, {"shutdown": True})
 
+    if method == "logging/setLevel":
+        # Accept log level changes from MCP client
+        return mcp_ok(rpc_id, {"ok": True})
+
     if method == "tools/list":
         return mcp_ok(rpc_id, {
             "tools": [
